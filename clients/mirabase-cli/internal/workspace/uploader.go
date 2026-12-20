@@ -361,7 +361,9 @@ func (w *Workspace) uploadLoop() {
 				retried = true
 				w.lastErr = err
 				w.authHeld = api.StatusOf(err) == http.StatusUnauthorized
-				if ra := api.RetryAfterOf(err); ra > wait {
+				// A longer Retry-After is capped: the queue is asked again after MaxRetryAfter rather than waiting until
+				// it is kicked.
+				if ra := min(api.RetryAfterOf(err), api.MaxRetryAfter); ra > wait {
 					wait = ra
 				}
 			default:
