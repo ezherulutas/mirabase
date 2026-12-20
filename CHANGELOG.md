@@ -69,6 +69,9 @@ Template for each release. Keep the headings in this order and leave out the emp
   `mypy src/mirabase` no longer reports `expected "str | None"` at the hand-written wrappers (#291).
 - Python SDK: `as_of`, `reference_time`, `since` and `until` accept an aware `datetime` in their type hints, as they
   already did at run time, so type checkers no longer reject the documented use.
+- Python SDK: `verify_webhook_signature` refuses a `Mirabase-Signature` header with more than one `t=`, and it and
+  `verify_standard_webhook` reject a `NaN` or infinite `tolerance_seconds` or `now_seconds` (which skipped the
+  freshness check), matching the Go and TypeScript SDKs.
 - Python SDK: `files.write()` and `files.edit()` with `wait_seconds` now preserve `RequestOptions.on_response`,
   `FileStat` treats non-numeric `Content-Length` headers as `None` instead of raising `ValueError`, `occurred_at`
   rejects datetimes whose `utcoffset()` is `None`, and multipart uploads validate `part_size` and part numbers and

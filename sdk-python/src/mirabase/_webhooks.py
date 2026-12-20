@@ -12,6 +12,7 @@ import binascii
 import hashlib
 import hmac
 import json
+import math
 import re
 import time
 
@@ -20,6 +21,15 @@ from ._generated import types
 # ASCII only: ``\d`` also matches other scripts' digits, which ``int()`` accepts but ``.encode("ascii")`` rejects.
 _TIMESTAMP = re.compile(r"[0-9]{1,12}")
 _SIGNATURE = re.compile(r"[0-9a-f]{64}")
+
+
+def _is_fresh(timestamp: str, tolerance_seconds: float, now_seconds: float | None) -> bool:
+    now = int(time.time()) if now_seconds is None else now_seconds
+    # Every comparison with NaN is false and nothing is older than an infinite tolerance, so a NaN or infinite
+    # tolerance or clock would skip the check: fail closed. A negative tolerance rejects every message below.
+    if not math.isfinite(tolerance_seconds) or not math.isfinite(now):
+        return False
+    return not abs(now - int(timestamp)) > tolerance_seconds
 
 
 def verify_webhook_signature(
@@ -36,11 +46,12 @@ def verify_webhook_signature(
     if header is None or not secret:
         return False
     parts = [part.strip().split("=", 1) for part in header.split(",")]
-    timestamp = next((part[1] for part in parts if len(part) == 2 and part[0] == "t"), None)
-    if timestamp is None or _TIMESTAMP.fullmatch(timestamp) is None:
+    timestamps = [part[1] for part in parts if len(part) == 2 and part[0] == "t"]
+    # Exactly one ``t``, as the engine and the Go SDK require.
+    if len(timestamps) != 1 or _TIMESTAMP.fullmatch(timestamps[0]) is None:
         return False
-    now = int(time.time()) if now_seconds is None else now_seconds
-    if abs(now - int(timestamp)) > tolerance_seconds:
+    timestamp = timestamps[0]
+    if not _is_fresh(timestamp, tolerance_seconds, now_seconds):
         return False
     raw = body.encode("utf-8") if isinstance(body, str) else body
     expected = hmac.new(secret.encode("utf-8"), timestamp.encode("ascii") + b"." + raw, hashlib.sha256).hexdigest()
@@ -90,8 +101,7 @@ def verify_standard_webhook(
     message_id, timestamp, signatures = header("webhook-id"), header("webhook-timestamp"), header("webhook-signature")
     if message_id is None or timestamp is None or signatures is None or _TIMESTAMP.fullmatch(timestamp) is None:
         return False
-    now = int(time.time()) if now_seconds is None else now_seconds
-    if abs(now - int(timestamp)) > tolerance_seconds:
+    if not _is_fresh(timestamp, tolerance_seconds, now_seconds):
         return False
     try:
         key = base64.b64decode(secret[len("whsec_"):] if secret.startswith("whsec_") else secret, validate=True)
