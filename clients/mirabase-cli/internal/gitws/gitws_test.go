@@ -245,6 +245,35 @@ func TestDetachedHeadCommitSurvives(t *testing.T) {
 	same(t, d, dst)
 }
 
+// A detached commit that no ref holds is bundled once: saving it again with nothing changed adds no bundle.
+func TestUnchangedDetachedHeadAddsNoBundle(t *testing.T) {
+	r := newRig(t)
+	d := repo(t)
+	save(t, r, d, "c1", gitws.SaveOptions{})
+	run(t, d, "checkout", "-q", "--detach")
+	write(t, d, "a.txt", "detached\n")
+	run(t, d, "commit", "-qam", "detached")
+	_, st := save(t, r, d, "c2", gitws.SaveOptions{})
+	if len(st.Bundles) != 2 {
+		t.Fatalf("after the detached commit: %d bundles, want 2", len(st.Bundles))
+	}
+	var id string
+	for _, name := range []string{"c3", "c4"} {
+		id, st = save(t, r, d, name, gitws.SaveOptions{})
+		if len(st.Bundles) != 2 {
+			t.Fatalf("%s, same detached commit: %d bundles, want 2", name, len(st.Bundles))
+		}
+	}
+	dst := filepath.Join(t.TempDir(), "r")
+	if _, err := r.g.Restore(context.Background(), id, dst); err != nil {
+		t.Fatal(err)
+	}
+	same(t, d, dst)
+	if a, b := run(t, d, "rev-parse", "HEAD"), run(t, dst, "rev-parse", "HEAD"); a != b {
+		t.Fatal(a, b)
+	}
+}
+
 func TestRewrittenHistory(t *testing.T) {
 	r := newRig(t)
 	d := repo(t)

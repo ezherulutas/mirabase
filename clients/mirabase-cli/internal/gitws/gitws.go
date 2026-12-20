@@ -431,7 +431,15 @@ func (c *Client) bundle(ctx context.Context, top, tmp string, st *State, prev *S
 	var base []string
 	if prev != nil {
 		seen := map[string]bool{}
+		// The previous head is a boundary too: a detached commit that no ref holds would otherwise be bundled again.
+		tips := make([]string, 0, len(prev.Refs)+1)
+		if prev.Head != "" {
+			tips = append(tips, prev.Head)
+		}
 		for _, sha := range prev.Refs {
+			tips = append(tips, sha)
+		}
+		for _, sha := range tips {
 			if seen[sha] {
 				continue
 			}
