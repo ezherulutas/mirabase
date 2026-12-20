@@ -253,6 +253,7 @@ func TestValidCommandLinesReachTheAPIKey(t *testing.T) {
 		"git save":       git("save"),
 		"git restore":    git("restore", "c", "dir"),
 		"git worktree":   git("worktree", "c", "dir", "--ref", "r"),
+		"ls one path":    func() error { return cmdLs(ctx, []string{"/a", "--space", "s"}) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			err := run()
@@ -260,8 +261,66 @@ func TestValidCommandLinesReachTheAPIKey(t *testing.T) {
 			if err == nil || errors.As(err, &usage) {
 				t.Fatalf("error is %v, want the missing API key", err)
 			}
+			if !strings.Contains(err.Error(), "MIRABASE_API_KEY is not set") {
+				t.Fatalf("error is %v, want the missing API key", err)
+			}
 			if code := exitCode(err, 0); code != 1 {
 				t.Fatalf("exit code %d, want 1", code)
+			}
+		})
+	}
+}
+
+// drain takes one optional directory: with it, and no workspace in the state directory, the answer is that there
+// is no workspace for it, not a usage error.
+func TestDrainOneDirIsNotAUsageError(t *testing.T) {
+	t.Setenv("MIRABASE_STATE_DIR", t.TempDir())
+	dir := t.TempDir()
+	code, err := cmdDrain(context.Background(), []string{dir})
+	var usage usageError
+	if err == nil || errors.As(err, &usage) {
+		t.Fatalf("error is %v, want no workspace for %s", err, dir)
+	}
+	if !strings.Contains(err.Error(), "no workspace for") {
+		t.Fatalf("error is %v, want no workspace for %s", err, dir)
+	}
+	if got := exitCode(err, code); got != 1 {
+		t.Fatalf("exit code %d, want 1", got)
+	}
+}
+
+// Without an API key, command lines the client refuses still exit 2 with their usage message, before the key.
+func TestRefusedCommandLinesExit2WithoutAKey(t *testing.T) {
+	t.Setenv("MIRABASE_SPACE", "")
+	t.Setenv("MIRABASE_API_KEY", "")
+	t.Setenv("MIRABASE_API_URL", "")
+	t.Setenv("MIRABASE_BRANCH", "")
+	ctx := context.Background()
+	for _, tc := range []struct {
+		name string
+		run  func() error
+		want string
+	}{
+		{"branch merge empty on-conflict", func() error {
+			return cmdBranch(ctx, []string{"merge", "b", "--message", "m", "--on-conflict", "", "--space", "s"})
+		}, ""},
+		{"branch extend without branch", func() error {
+			return cmdBranch(ctx, []string{"extend", "--space", "s"})
+		}, branchUsage},
+		{"branch merge without branch", func() error {
+			return cmdBranch(ctx, []string{"merge", "--space", "s"})
+		}, branchUsage},
+		{"git worktree without dir", func() error {
+			return cmdGit(ctx, []string{"worktree", "c", "--ref", "r", "--space", "s"})
+		}, gitUsage},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := tc.run()
+			if code := exitCode(err, 0); code != 2 {
+				t.Fatalf("error is %v (exit %d), want a usage error", err, code)
+			}
+			if tc.want != "" && err.Error() != tc.want {
+				t.Fatalf("error is %v, want %q", err, tc.want)
 			}
 		})
 	}
