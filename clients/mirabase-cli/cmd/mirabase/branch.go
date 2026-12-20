@@ -88,21 +88,15 @@ func cmdBranch(ctx context.Context, args []string) error {
 	if *space == "" {
 		return usageError{errors.New("--space is required")}
 	}
+	if err := checkBranchArgs(sub, pos, *ttl, *message, *onConflict); err != nil {
+		return err
+	}
 	c, err := api.FromEnv()
 	if err != nil {
 		return err
 	}
-	need := func(n int) error {
-		if len(pos) < n {
-			return usageError{errors.New(branchUsage)}
-		}
-		return nil
-	}
 	switch sub {
 	case "create":
-		if err := need(1); err != nil {
-			return err
-		}
 		b, err := c.CreateBranch(ctx, *space, api.CreateBranchRequest{
 			Name: pos[0], From: *from, CheckpointID: *checkpoint, TTLDays: int64(*ttl),
 		}, randKey("mb-branch-"))
@@ -117,39 +111,24 @@ func cmdBranch(ctx context.Context, args []string) error {
 		}
 		printJSON(l)
 	case "get":
-		if err := need(1); err != nil {
-			return err
-		}
 		b, err := c.GetBranch(ctx, *space, pos[0])
 		if err != nil {
 			return err
 		}
 		printJSON(b)
 	case "rename":
-		if err := need(2); err != nil {
-			return err
-		}
 		b, err := c.PatchBranch(ctx, *space, pos[0], api.PatchBranchRequest{Name: pos[1]})
 		if err != nil {
 			return err
 		}
 		printJSON(b)
 	case "extend":
-		if err := need(1); err != nil {
-			return err
-		}
-		if *ttl <= 0 {
-			return usageError{errors.New("--ttl-days is required: the number of days from now until the branch expires")}
-		}
 		b, err := c.PatchBranch(ctx, *space, pos[0], api.PatchBranchRequest{TTLDays: int64(*ttl)})
 		if err != nil {
 			return err
 		}
 		printJSON(b)
 	case "diff":
-		if err := need(1); err != nil {
-			return err
-		}
 		l, err := c.Diff(ctx, *space, pos[0], *path)
 		if err != nil {
 			return err
@@ -161,9 +140,6 @@ func cmdBranch(ctx context.Context, args []string) error {
 			}
 		}
 	case "checkpoint":
-		if err := need(1); err != nil {
-			return err
-		}
 		n := *name
 		if n == "" {
 			n = time.Now().UTC().Format("cp-20060102T150405Z")
@@ -174,9 +150,6 @@ func cmdBranch(ctx context.Context, args []string) error {
 		}
 		printJSON(cp)
 	case "checkpoints":
-		if err := need(1); err != nil {
-			return err
-		}
 		l, err := c.ListCheckpoints(ctx, *space, pos[0])
 		if err != nil {
 			return err
@@ -186,21 +159,12 @@ func cmdBranch(ctx context.Context, args []string) error {
 		}
 		printJSON(l)
 	case "rollback":
-		if err := need(2); err != nil {
-			return err
-		}
 		b, err := c.Rollback(ctx, *space, pos[0], pos[1], randKey("mb-rollback-"))
 		if err != nil {
 			return err
 		}
 		printJSON(b)
 	case "merge":
-		if err := need(1); err != nil {
-			return err
-		}
-		if *message == "" {
-			return usageError{errors.New("--message is required")}
-		}
 		r, err := c.Merge(ctx, *space, pos[0], api.MergeRequest{
 			Message: *message, Paths: paths, OnConflict: *onConflict,
 		}, randKey("mb-merge-"))
@@ -213,12 +177,54 @@ func cmdBranch(ctx context.Context, args []string) error {
 		}
 		printJSON(r)
 	case "abandon":
-		if err := need(1); err != nil {
-			return err
-		}
 		return c.AbandonBranch(ctx, *space, pos[0])
 	default:
 		return usageError{errors.New(branchUsage)}
+	}
+	return nil
+}
+
+// branchOperands is the number of operands each branch subcommand takes.
+var branchOperands = map[string]int{
+	"create": 1, "list": 0, "get": 1, "rename": 2, "extend": 1, "diff": 1,
+	"checkpoint": 1, "checkpoints": 1, "rollback": 2, "merge": 1, "abandon": 1,
+}
+
+// checkBranchArgs checks a branch command line before the API key is read, so that a command line that cannot run
+// exits with 2 whether or not MIRABASE_API_KEY is set.
+func checkBranchArgs(sub string, pos []string, ttl int, message, onConflict string) error {
+	n, ok := branchOperands[sub]
+	if !ok {
+		return usageError{errors.New(branchUsage)}
+	}
+	if err := checkOperands(pos, n, branchUsage); err != nil {
+		return err
+	}
+	switch sub {
+	case "extend":
+		if ttl <= 0 {
+			return usageError{errors.New("--ttl-days is required: the number of days from now until the branch expires")}
+		}
+	case "merge":
+		if message == "" {
+			return usageError{errors.New("--message is required")}
+		}
+		switch onConflict {
+		case "abort", "keep_main", "keep_branch":
+		default:
+			return usageError{fmt.Errorf("--on-conflict must be abort, keep_main or keep_branch, not %q", onConflict)}
+		}
+	}
+	return nil
+}
+
+// checkOperands refuses fewer or more than n operands with a usage error.
+func checkOperands(pos []string, n int, usage string) error {
+	if len(pos) < n {
+		return usageError{errors.New(usage)}
+	}
+	if len(pos) > n {
+		return usageError{fmt.Errorf("unexpected argument %q\n\n%s", pos[n], usage)}
 	}
 	return nil
 }
@@ -255,6 +261,9 @@ func cmdGit(ctx context.Context, args []string) error {
 	if *space == "" {
 		return usageError{errors.New("--space is required")}
 	}
+	if err := checkGitArgs(sub, pos, *ref); err != nil {
+		return err
+	}
 	c, err := api.FromEnv()
 	if err != nil {
 		return err
@@ -290,18 +299,12 @@ func cmdGit(ctx context.Context, args []string) error {
 		logx.Printf("saved checkpoint %s: branch %s, HEAD %s, %d bundles in the chain, %d overlay entries",
 			cp.ID, g.Branch, st.Head, len(st.Bundles), len(st.Overlay.Entries))
 	case "restore":
-		if len(pos) != 2 {
-			return usageError{errors.New(gitUsage)}
-		}
 		st, err := g.Restore(ctx, pos[0], pos[1])
 		if err != nil {
 			return err
 		}
 		logx.Printf("restored to %s, HEAD %s, verified", pos[1], st.Head)
 	case "worktree":
-		if len(pos) != 2 || *ref == "" {
-			return usageError{errors.New(gitUsage)}
-		}
 		base, err := g.Worktree(ctx, pos[0], pos[1], *ref)
 		if err != nil {
 			return err
@@ -311,4 +314,23 @@ func cmdGit(ctx context.Context, args []string) error {
 		return usageError{errors.New(gitUsage)}
 	}
 	return nil
+}
+
+// checkGitArgs checks a git command line before the API key is read.
+func checkGitArgs(sub string, pos []string, ref string) error {
+	switch sub {
+	case "save":
+		return checkOperands(pos, 0, gitUsage)
+	case "restore":
+		return checkOperands(pos, 2, gitUsage)
+	case "worktree":
+		if err := checkOperands(pos, 2, gitUsage); err != nil {
+			return err
+		}
+		if ref == "" {
+			return usageError{errors.New(gitUsage)}
+		}
+		return nil
+	}
+	return usageError{errors.New(gitUsage)}
 }

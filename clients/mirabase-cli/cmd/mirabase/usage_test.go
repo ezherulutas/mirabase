@@ -70,7 +70,48 @@ func TestUsageErrorsExitWith2(t *testing.T) {
 			}
 		})
 	}
+	// Without an API key, a command line that cannot run is still a usage error: the key is read only after the
+	// whole command line has been checked, and extra operands are refused instead of ignored.
 	t.Setenv("MIRABASE_API_KEY", "")
+	t.Setenv("MIRABASE_STATE_DIR", t.TempDir())
+	for _, tc := range []struct {
+		name string
+		run  func() error
+	}{
+		{"git unknown subcommand without key", func() error { return cmdGit(ctx, []string{"bogus", "--space", "s"}) }},
+		{"git save extra operand", func() error { return cmdGit(ctx, []string{"save", "extra", "--space", "s"}) }},
+		{"git restore without dir, no key", func() error { return cmdGit(ctx, []string{"restore", "c", "--space", "s"}) }},
+		{"git restore extra operand", func() error { return cmdGit(ctx, []string{"restore", "c", "dir", "x", "--space", "s"}) }},
+		{"git worktree without ref, no key", func() error {
+			return cmdGit(ctx, []string{"worktree", "c", "dir", "--space", "s"})
+		}},
+		{"branch get without branch, no key", func() error { return cmdBranch(ctx, []string{"get", "--space", "s"}) }},
+		{"branch merge without message, no key", func() error {
+			return cmdBranch(ctx, []string{"merge", "b", "--space", "s"})
+		}},
+		{"branch merge unknown on-conflict", func() error {
+			return cmdBranch(ctx, []string{"merge", "b", "--message", "m", "--on-conflict", "bogus", "--space", "s"})
+		}},
+		{"branch extend without ttl-days, no key", func() error {
+			return cmdBranch(ctx, []string{"extend", "b", "--space", "s"})
+		}},
+		{"branch list extra operand", func() error { return cmdBranch(ctx, []string{"list", "extra", "--space", "s"}) }},
+		{"branch abandon extra operand", func() error {
+			return cmdBranch(ctx, []string{"abandon", "b", "extra", "--space", "s"})
+		}},
+		{"drain two dirs", func() error { _, err := cmdDrain(ctx, []string{"a", "b"}); return err }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := tc.run()
+			var usage usageError
+			if !errors.As(err, &usage) {
+				t.Fatalf("error is %v, not a usage error", err)
+			}
+			if code := exitCode(err, 0); code != 2 {
+				t.Fatalf("exit code %d, want 2", code)
+			}
+		})
+	}
 	err := cmdBranch(ctx, []string{"list", "--space", "s"})
 	var usage usageError
 	if err == nil || errors.As(err, &usage) {
@@ -78,5 +119,26 @@ func TestUsageErrorsExitWith2(t *testing.T) {
 	}
 	if code := exitCode(err, 0); code != 1 {
 		t.Fatalf("missing API key exits %d, want 1", code)
+	}
+}
+
+// ls with two paths names the extra path instead of asking for a --space that was given.
+func TestLsTwoPathsNamesTheExtraPath(t *testing.T) {
+	t.Setenv("MIRABASE_SPACE", "")
+	err := cmdLs(context.Background(), []string{"/a", "/b", "--space", "s"})
+	if err == nil || !strings.Contains(err.Error(), `unexpected argument "/b"`) {
+		t.Fatalf("error is %v, want one naming /b", err)
+	}
+	if strings.Contains(err.Error(), "is required") {
+		t.Fatalf("error asks for --space although it was given: %v", err)
+	}
+}
+
+// unmount --help prints the usage and succeeds instead of unmounting a directory named --help.
+func TestUnmountHelp(t *testing.T) {
+	for _, arg := range []string{"--help", "-h", "help"} {
+		if err := cmdUnmount([]string{arg}); err != nil {
+			t.Fatalf("unmount %s: %v", arg, err)
+		}
 	}
 }
