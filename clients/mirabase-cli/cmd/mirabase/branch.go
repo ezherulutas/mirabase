@@ -197,8 +197,9 @@ func checkBranchArgs(sub string, pos []string, ttl int, message, onConflict stri
 	if !ok {
 		return usageError{errors.New(branchUsage)}
 	}
-	if err := checkOperands(pos, n, branchUsage); err != nil {
-		return err
+	// The checks main already made come first, so their messages stay the same; extra operands are checked last.
+	if len(pos) < n {
+		return usageError{errors.New(branchUsage)}
 	}
 	switch sub {
 	case "extend":
@@ -215,7 +216,7 @@ func checkBranchArgs(sub string, pos []string, ttl int, message, onConflict stri
 			return usageError{fmt.Errorf("--on-conflict must be abort, keep_main or keep_branch, not %q", onConflict)}
 		}
 	}
-	return nil
+	return checkOperands(pos, n, branchUsage)
 }
 
 // checkOperands refuses fewer or more than n operands with a usage error.
@@ -321,13 +322,14 @@ func checkGitArgs(sub string, pos []string, ref string) error {
 	switch sub {
 	case "save":
 		return checkOperands(pos, 0, gitUsage)
+	// restore and worktree already refused any other number of operands with the usage; that message stays.
 	case "restore":
-		return checkOperands(pos, 2, gitUsage)
-	case "worktree":
-		if err := checkOperands(pos, 2, gitUsage); err != nil {
-			return err
+		if len(pos) != 2 {
+			return usageError{errors.New(gitUsage)}
 		}
-		if ref == "" {
+		return nil
+	case "worktree":
+		if len(pos) != 2 || ref == "" {
 			return usageError{errors.New(gitUsage)}
 		}
 		return nil

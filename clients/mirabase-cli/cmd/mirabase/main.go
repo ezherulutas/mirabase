@@ -231,7 +231,8 @@ func noticeIgnored() {
 const unmountUsage = "Usage: mirabase unmount <dir>\n\nUnmount a directory mounted with mirabase mount."
 
 func cmdUnmount(args []string) error {
-	if isHelp(args) {
+	// Only the flags ask for help: <dir> is a path, so "unmount help" unmounts ./help, as "mount help" mounts it.
+	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
 		fmt.Println(unmountUsage)
 		return nil
 	}
