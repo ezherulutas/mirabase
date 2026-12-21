@@ -98,7 +98,7 @@ func TestNumericHostShorthandIsRewritten(t *testing.T) {
 			t.Fatalf("%s: BaseURL = %q, want %q", host, c.BaseURL, want)
 		}
 	}
-	for _, base := range []string{"https://mirabase.example.com", "http://[::1]:4010", "http://127.0.0.1:4010/api"} {
+	for _, base := range []string{"https://mirabase.example.com", "http://[::1]:4010", "https://[fd00::1%25en0]:4010", "https://[fd00::1%25en0]", "http://127.0.0.1:4010/api"} {
 		if c := New(base, "k"); c.BaseURL != base {
 			t.Fatalf("BaseURL = %q, want %q unchanged", c.BaseURL, base)
 		}

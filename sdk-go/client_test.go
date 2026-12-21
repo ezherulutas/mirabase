@@ -94,6 +94,9 @@ func TestBaseURLValidation(t *testing.T) {
 		"http://0x7f.1":          "http://127.0.0.1",
 		"http://2130706433:4379": "http://127.0.0.1:4379",
 		"http://10.1/v2":         "http://10.0.0.1",
+		// An IPv6 zone is kept, with and without a port.
+		"https://[fd00::1%25en0]:4010": "https://[fd00::1%25en0]:4010",
+		"https://[fd00::1%25en0]":      "https://[fd00::1%25en0]",
 	}
 	for in, want := range ok {
 		got, err := usableBaseURL(in, false)

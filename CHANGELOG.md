@@ -56,6 +56,8 @@ Template for each release. Keep the headings in this order and leave out the emp
 - CLI and Go SDK: a `Retry-After` above 60 s is no longer slept through by `pull` (the error is returned, as in the
   SDKs) or by the upload queue (it tries again after 60 s); JSON reads wait out `Retry-After`; numeric loopback
   shorthand such as `http://127.1` is sent to `127.0.0.1`, which the cgo-free release builds can reach.
+- CLI: tree, directory and branch listings (sync, mount, `ls`, `pull`, `branch`, `git`) stop with
+  `pagination_cursor_repeated` when the server repeats a `next_cursor`, instead of looping forever.
 - Python SDK: `Paginator.to_list()` and `take()` return `[]` without fetching for a `NaN` or below-1 limit and round
   a fractional limit down, instead of reading extra items or every page.
 - Go SDK: `Pager.From(cursor)` now seeds the starting cursor in its visited-cursor set so a server repeating or

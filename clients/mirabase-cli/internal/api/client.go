@@ -163,7 +163,8 @@ func literalHostBase(base string) string {
 		return base
 	}
 	host := u.Hostname()
-	if net.ParseIP(host) != nil {
+	// Only IPv4 has shorthand. An IPv6 literal stays as written: with a zone, net.ParseIP does not read it.
+	if strings.Contains(host, ":") || net.ParseIP(host) != nil {
 		return base
 	}
 	ip := literalIP(strings.ToLower(strings.TrimSuffix(host, ".")))
